@@ -1,0 +1,15 @@
+# Pesos y binarios pesados de modelos (límite de GitHub: 100 MB)
+models/*.llamafile
+models/*.llamafile.exe
+models/*.gguf
+models/*.bin
+models/*.safetensors
+models/*.exe
+
+# Archivos temporales y del SO
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.log
+.llamafile/

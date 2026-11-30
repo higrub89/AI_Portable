@@ -1,0 +1,18 @@
+# Mantener LF por defecto para scripts POSIX, configs, docs y checksums
+* text=auto eol=lf
+
+*.sh text eol=lf
+*.env text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.txt text eol=lf
+*.ps1 text eol=lf
+checksums/SHA256SUMS text eol=lf
+
+# Windows Batch requiere CRLF para saltos goto seguros en cmd.exe
+*.bat text eol=crlf
+
+# Binarios
+*.exe binary
+*.gguf binary
+*.llamafile binary
