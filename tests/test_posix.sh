@@ -130,7 +130,7 @@ args="$(cat "$CAPTURE_FILE")"
 assert_contains "$args" "--system-prompt-file" "--profile java_dam passes --system-prompt-file"
 if [ -f "$CAPTURE_PROMPT" ]; then
     if [ "$HAS_PYTHON3" -eq 1 ]; then
-        python3 - "$CAPTURE_PROMPT" "$WORK_REPO/config/system_prompts/java_dam.txt" <<'PY' && pass "Generated JSON matches java_dam.txt byte-for-byte" || fail "Generated JSON mismatch"
+        if python3 - "$CAPTURE_PROMPT" "$WORK_REPO/config/system_prompts/java_dam.txt" <<'PY'
 import json, sys
 with open(sys.argv[1], 'r', encoding='utf-8') as f:
     data = json.load(f)
@@ -138,6 +138,11 @@ with open(sys.argv[2], 'r', encoding='utf-8') as f:
     expected = f.read().replace('\r\n', '\n').rstrip('\n')
 assert data['prompt'] == expected, f"Mismatch:\n{data['prompt']!r}\nvs\n{expected!r}"
 PY
+        then
+            pass "Generated JSON matches java_dam.txt byte-for-byte"
+        else
+            fail "Generated JSON mismatch"
+        fi
     else
         assert_contains "$(cat "$CAPTURE_PROMPT")" '"prompt":"Eres un asistente' "Generated JSON contains java_dam prompt"
     fi
@@ -250,7 +255,7 @@ with socketserver.TCPServer(("127.0.0.1", 19050), Handler) as httpd:
     if command -v curl >/dev/null 2>&1; then
         TRICKY_INPUT="$(printf 'Linea "1" \\ \t\b\f\nEspañol: ñáéíóú')"
         API_OUT="$(AI_API_URL="http://127.0.0.1:19050/v1/chat/completions" sh "$WORK_REPO/scripts/api_client.sh" "$TRICKY_INPUT")"
-        assert_contains "$API_OUT" 'Linea "1" \' "api_client.sh escapes quotes and backslashes"
+        assert_contains "$API_OUT" "Linea \"1\" \\" "api_client.sh escapes quotes and backslashes"
         assert_contains "$API_OUT" 'Español: ñáéíóú' "api_client.sh preserves form-feed/control chars & UTF-8 without HTTP 400"
 
         ERR_OUT="$(AI_API_URL="http://127.0.0.1:19050/error" sh "$WORK_REPO/scripts/api_client.sh" "test" 2>&1 || true)"
