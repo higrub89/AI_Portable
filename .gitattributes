@@ -7,7 +7,9 @@
 *.json text eol=lf
 *.txt text eol=lf
 *.ps1 text eol=lf
+*.yml text eol=lf
 checksums/SHA256SUMS text eol=lf
+checksums/MODELS.SHA256 text eol=lf
 
 # Windows Batch requiere CRLF para saltos goto seguros en cmd.exe
 *.bat text eol=crlf

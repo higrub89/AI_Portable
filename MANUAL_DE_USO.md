@@ -1,367 +1,330 @@
 # Manual Operativo — `AI_Portable`
 
-Guía técnica completa en español para operar, ajustar, depurar y mantener la estación de inferencia local offline alojada en `AI_Portable/` (USB Ventoy / `exFAT`).
+Guía técnica en español para operar, ajustar, depurar y mantener la estación de inferencia local offline alojada en `AI_Portable/` (USB Ventoy / `exFAT` o carpeta local).
 
 ---
 
-## 1. Arquitectura y Mapa del USB
+## 1. Arquitectura y Mapa del Directorio
 
 ### Estructura de archivos
 
 | Ruta | Propósito |
 | :--- | :--- |
 | `.ventoyignore` | Archivo vacío de guardia: impide que el gestor de arranque Ventoy escanee esta carpeta al iniciar el PC. |
-| `ai.sh` | Lanzador maestro POSIX (`/bin/sh` estricto). Detecta hardware, aísla el entorno, gestiona puertos y soporta staging en RAM (`--ram`). |
-| `ai.bat` | Lanzador principal para Windows (CMD nativo). Funciona con doble clic sin depender de PowerShell (evita bloqueos `AllSigned` y funciona en WinPE), lee `defaults.env`, detecta hardware/GPU y crea sandbox efímero en `%TEMP%`. |
-| `ai.ps1` | Lanzador alternativo en PowerShell para Windows 10/11 (requiere firma si el equipo aplica `MachinePolicy = AllSigned`). |
-| `config/defaults.env` | Parámetros por defecto compartidos por los lanzadores (`127.0.0.1:8080`, `AI_ZERO_TRACE=1`, etc.). |
-| `config/system_prompts/systems_engineer.json` | System prompt por defecto en formato JSON (exigido por el modo `server`). |
-| `config/system_prompts/systems_engineer.txt` | System prompt por defecto en texto plano (usado en modo `chat`). |
-| `models/Llama-3.2-3B-Instruct-Q4_K_M.llamafile.exe` | Binario único políglota APE (*Actually Portable Executable*, `llamafile v0.9.2` + pesos GGUF V3 de 3.21B parámetros, 2.17 GiB). |
-| `checksums/SHA256SUMS` | Manifiesto criptográfico SHA-256 para detectar corrupción silenciosa o desmontajes sucios en `exFAT`. |
-| `scripts/verify.sh` | Suite automatizada de autodiagnóstico (integridad, inferencia CLI, API HTTP y auditoría zero-trace). |
-| `scripts/api_client.sh` | Cliente CLI POSIX sin dependencias (`curl` + `awk`) para consultar la API local desde terminal o pipes. |
+| `LICENSE` | Licencia MIT del código y documentación del repositorio (no incluye pesos de modelos de terceros). |
+| `ai.sh` | Lanzador POSIX (`/bin/sh` estricto) para Linux, macOS, BSD y entornos Live/Rescate. Detecta hardware, crea sandbox efímero, gestiona colisiones de puertos y soporta staging en RAM (`--ram`). |
+| `ai.bat` | Lanzador principal para Windows (CMD nativo). Funciona con doble clic sin requerir firma de scripts PowerShell (`MachinePolicy = AllSigned`) ni depender de `.ps1`. Comparte las mismas claves de `defaults.env` y flags que `ai.sh`. |
+| `ai.ps1` | Lanzador alternativo en PowerShell para Windows 10/11 (requiere firma si el equipo aplica `MachinePolicy = AllSigned`). Comparte las mismas claves de `defaults.env` que `ai.sh` y `ai.bat`. |
+| `config/defaults.env` | Parámetros por defecto compartidos y leídos de forma homogénea por los tres lanzadores (`ai.sh`, `ai.ps1`, `ai.bat`). |
+| `config/system_prompts/*.txt` | Fuente única de verdad en texto plano para los perfiles de system prompt (`java_dam.txt`, `systems_engineer.txt`). En modo `server`, los lanzadores generan un `.json` efímero al vuelo y lo borran al salir. |
+| `models/Llama-3.2-3B-Instruct-Q4_K_M.llamafile.exe` | Binario único políglota APE (*Actually Portable Executable*, `llamafile v0.9.2` + pesos GGUF V3 de 3.21B parámetros, `2,327,140,381` bytes / ~2.17 GiB). Excluido de Git. |
+| `checksums/SHA256SUMS` | Manifiesto SHA-256 de detección de corrupción para los scripts núcleo (`ai.sh`, `ai.ps1`, `ai.bat`, `scripts/*.sh`). |
+| `checksums/MODELS.SHA256` | Manifiesto SHA-256 separado para validar el binario del modelo (`models/*.llamafile.exe`) sin acoplarlo a cambios de documentación o configuración. |
+| `scripts/verify.sh` | Suite automatizada de comprobación (integridad SHA-256, unicidad de prompts, arranque APE, inferencia CLI con validación de `OK`, limpieza del sandbox efímero y test HTTP real). |
+| `scripts/api_client.sh` | Cliente CLI POSIX sin dependencias (`curl` + `awk`) con escape JSON completo (incluyendo caracteres de control `0x01..0x1f`) para consultar la API local. |
+| `tests/` | Suite de pruebas automatizadas (`test_posix.sh` y `test_windows.ps1`) con binario simulado, ejecutada también en GitHub Actions. |
 | `README.md` | Guía rápida técnica de referencia en inglés. |
 | `MANUAL_DE_USO.md` | Este manual operativo completo. |
 
 ### Principios de diseño
 
 1. **Binario único APE sin duplicación (`.llamafile.exe`)**:
-   Un `llamafile` es un ejecutable políglota (cabecera DOS/MZ + script POSIX + contenedor ZIP con el modelo `.gguf`). La extensión `.llamafile.exe` permite ejecutarlo directamente en Windows sin copiar otros `2.17 GiB`, mientras que en Linux/macOS/BSD `ai.sh` lo lanza mediante `sh "$MODEL_BIN"`.
-2. **Rastro cero (*Zero-Trace*)**:
-   Por defecto, `llamafile` extrae librerías dinámicas (`ggml-cuda.so`, `ggml-rocm.so`, etc., hasta `129 MiB`) en `~/.llamafile` del equipo anfitrión. Con `AI_ZERO_TRACE=1`, los lanzadores redirigen `HOME`/`XDG_CACHE_HOME` (o `USERPROFILE`/`LOCALAPPDATA` en Windows) a un directorio temporal que se destruye automáticamente al salir.
+   Un `llamafile` es un ejecutable políglota (cabecera DOS/MZ + script POSIX + contenedor ZIP con el modelo `.gguf`). La extensión `.llamafile.exe` permite ejecutarlo directamente en Windows sin duplicar `2.17 GiB`, mientras que en Linux/macOS/BSD `ai.sh` lo lanza mediante `sh "$MODEL_BIN"`.
+2. **Sandbox efímero de disco (`AI_ZERO_TRACE="1"`)**:
+   Por defecto, `llamafile` extrae librerías dinámicas (`ggml-cuda.so`, `ggml-rocm.so`, etc., hasta ~`129 MiB`) en `~/.llamafile`. Con `AI_ZERO_TRACE="1"`, los lanzadores redirigen `HOME` y `XDG_CACHE_HOME` (y `USERPROFILE`/`LOCALAPPDATA` en Windows) a un directorio temporal que se elimina automáticamente al salir, y añaden `--log-disable`. *(Ver Sección 7 para el alcance real y lo que este mecanismo **no** cubre).*
+3. **Fuente única `.txt` para prompts y neutro por defecto**:
+   Por defecto `AI_PROFILE="none"` y `AI_SYSTEM_PROMPT=""`, evitando imponer un prompt de otro dominio o idioma. Al elegir `--profile java_dam` o `--prompt archivo.txt`, el modo `server` convierte el `.txt` en un `.json` efímero y lo elimina al terminar.
 
-### Flujo de ejecución (diagrama ASCII)
+### Flujo de ejecución
 
 ```text
-  [Usuario] ---> ai.sh (POSIX) / ai.bat + ai.ps1 (Windows)
+  [Usuario] ---> ai.sh (POSIX) / ai.bat (CMD) / ai.ps1 (PowerShell)
                       |
-                      +--> Lee config/defaults.env
+                      +--> Lee las mismas 10 claves de config/defaults.env
                       +--> Selecciona binario en models/*.llamafile*
                       +--> Sonda Hardware:
-                      |      * CPU: nucleos fisicos reales (-t / -tb)
-                      |      * RAM: MemAvailable -> -c 2048 | 4096 | 8192
+                      |      * CPU: núcleos físicos reales (-t / -tb)
+                      |      * RAM disponible: -c 2048 | 4096 | 8192
                       |      * GPU: NVIDIA/AMD/Metal o --gpu disable -ngl 0 --nocompile
                       |
-                      +--> [Opcional --ram] Copia a /dev/shm (tmpfs)
-                      +--> Crea sandbox efimero (/tmp/ai_portable.XXXXXX)
+                      +--> [Opcional --ram en Linux] Copia a /dev/shm (tmpfs)
+                      +--> Crea sandbox efímero + [server con .txt] JSON efímero
                       |
                       v
-             sh <binario>.llamafile.exe (pledge() activo, 127.0.0.1)
+             <binario>.llamafile.exe (127.0.0.1 por defecto; pledge() solo en Linux)
                       |
-                      +--> Al salir o recibir SIGINT/SIGTERM:
-                           trap cleanup -> reenvia SIGTERM + borra sandbox y /dev/shm
+                      +--> Al salir o recibir señal:
+                           limpieza de sandbox, JSON temporal y /dev/shm
 ```
 
 ---
 
 ## 2. Guía de Arranque por Sistema Operativo
 
-> **Regla de oro en Linux/macOS/BSD**: Invoca siempre con `sh ai.sh` (nunca dependas únicamente de `./ai.sh`). El sistema de archivos `exFAT` suele montarse con permisos `noexec` o interceptarse por Wine en ciertos escritorios; `sh` evita ambos problemas.
+> **Regla de oro en Linux/macOS/BSD**: Invoca siempre con `sh ai.sh` (no dependas de `./ai.sh`). El sistema de archivos `exFAT` suele montarse con `noexec` o interceptarse por Wine en ciertos escritorios; `sh` evita ambos problemas.
 
 ### Linux (Ubuntu, Debian, Fedora, Arch)
-Abre una terminal en el directorio del USB (habitualmente `/media/$USER/Ventoy/AI_Portable` o `/run/media/$USER/Ventoy/AI_Portable`):
+Abre una terminal en el directorio donde esté montado `AI_Portable` (habitualmente `/media/$USER/Ventoy/AI_Portable` o `/run/media/$USER/Ventoy/AI_Portable`):
 ```sh
 cd /media/$USER/Ventoy/AI_Portable
 sh ai.sh
+# O con el perfil Java/DAM en español:
+sh ai.sh server --profile java_dam
 ```
-Esto inicia el servidor web en `http://127.0.0.1:8080` y abre la interfaz de chat en el navegador predeterminado.
 
-### Entornos Live / Rescate (`systemrescue-13.02`, Live ISO sin entorno gráfico)
-En consolas TTY sin navegador ni servidor X/Wayland:
+### Entornos Live / Rescate (`systemrescue`, Live ISO sin entorno gráfico)
+En consolas TTY sin `DISPLAY` ni `WAYLAND_DISPLAY`, `AI_OPEN_BROWSER="auto"` activa `--nobrowser` automáticamente:
 ```sh
-# Opción A: Chat interactivo directo en la TTY
-sh ai.sh chat
+# Opción A: Chat interactivo directo en la TTY (perfil de ingeniería de sistemas)
+sh ai.sh chat --profile systems_engineer
 
-# Opción B: Cargar el modelo en RAM (/dev/shm), modo headless y consultar desde otra TTY
+# Opción B: Cargar el modelo en RAM (/dev/shm) y consultar desde otra TTY
 sh ai.sh server --ram --headless
 ```
-Útil para consultar comandos de `fdisk`/`parted`/`fsck`/`grub-install`/`nftables` o analizar logs locales 100% offline.
 
-### macOS (Apple Silicon M1–M4 e Intel)
-En terminal de macOS (puede requerir `xattr` limpio si Gatekeeper bloquea algún wrapper, aunque la ejecución vía `sh` evita el bloqueo del Finder):
+### macOS (Apple Silicon e Intel)
 ```sh
 cd /Volumes/Ventoy/AI_Portable
 sh ai.sh
 ```
-En Mac con Apple Silicon (`arm64`), `ai.sh` detecta `Darwin` + `arm64` y activa automáticamente `--gpu apple -ngl 999` para acelerar la inferencia con **Apple Metal**.
+En Mac con Apple Silicon (`arm64`), `ai.sh` detecta `Darwin` + `arm64` y activa `--gpu apple -ngl 999` (Apple Metal). Para la RAM disponible, `ai.sh` consulta `vm_stat` (páginas libres, inactivas, especulativas y purgables) en lugar de la RAM física total.
+> **Nota**: `pledge()` no existe en macOS (solo Linux).
 
-### Windows 10 / 11 y WinPE (`HBCD_PE`)
-* **Doble clic**: Haz doble clic sobre `ai.bat` desde el Explorador de archivos. Arrancará el servidor web local en CMD nativo (sin depender de PowerShell ni verse afectado por políticas `AllSigned`) y abrirá el navegador automáticamente. Si ocurriese algún error, la ventana permanecerá pausada para poder leer el diagnóstico.
-* **Desde CMD** (con selección de modo y argumentos extra):
+### Windows 10 / 11 y WinPE
+* **Doble clic**: Haz doble clic sobre `ai.bat` desde el Explorador de archivos. Arranca el servidor en CMD nativo (sin depender de archivos `.ps1`, por lo que funciona incluso con `MachinePolicy = AllSigned`).
+* **Navegador en Windows**: Con `AI_OPEN_BROWSER="auto"` (valor por defecto), `ai.bat` y `ai.ps1` pasan `--nobrowser` automáticamente para evitar el aviso `failed to open ... explorer.exe` de `llamafile 0.9.2` en Windows. Abre manualmente `http://127.0.0.1:8080` en tu navegador (o fija `AI_OPEN_BROWSER="1"` si quieres intentar abrirlo automáticamente).
+* **Desde CMD** (acepta los mismos flags que `ai.sh`):
   ```bat
   cd /d D:\AI_Portable
-  ai.bat server
-  ai.bat chat
+  ai.bat server --profile java_dam
+  ai.bat chat --profile java_dam
   ai.bat cli -p "Explica que hace chkdsk /f" -n 128 --temp 0
   ```
-* **Desde PowerShell** (solo si el equipo permite ejecutar scripts `.ps1` sin firma o si `ai.ps1` está firmado):
+* **Desde PowerShell** (solo si la política del equipo permite ejecutar `.ps1` o el script está firmado):
   ```powershell
   cd D:\AI_Portable
-  .\ai.ps1 -Mode server
-  .\ai.ps1 -Mode chat
+  .\ai.ps1 -Mode server -Profile java_dam
+  .\ai.ps1 -Mode chat -Profile java_dam
   .\ai.ps1 -Mode cli -ExtraArgs @("-p", "Explica que hace chkdsk /f", "-n", "128", "--temp", "0")
   ```
+* **Limitaciones medidas en Windows**:
+  1. **Unidad extraíble (`D:`) frente a disco local (`C:`)**: Se ha observado que el mismo binario `.llamafile.exe` puede fallar con `Acceso denegado` (código `5`) al ejecutarse desde una unidad extraíble (`D:`) y arrancar con normalidad al copiarse a una ruta local en `C:`. Esto responde a directivas de denegación de ejecución en unidades extraíbles (GPO de almacenamiento extraíble), no necesariamente a AppLocker/WDAC si la ejecución en `C:` está permitida.
+  2. **Sin `pledge()` en Windows**: El sandboxing de llamadas al sistema `pledge()` de Cosmopolitan/llamafile solo está implementado en Linux; en Windows el proceso se ejecuta sin `pledge()`.
 
-### iPhone 17 (iOS)
-iOS impide ejecutar binarios externos desde USB por firma de código obligatoria (AMFI) y ausencia de shell POSIX abierto. Existen **dos formas operativas** de usar el modelo con tu iPhone 17:
-
-1. **Vía Red Local / Hotspot (recomendado cuando llevas un portátil)**:
-   Arranca el servidor en tu portátil escuchando en la red local (`--lan`):
+### iOS (iPhone)
+iOS impide ejecutar binarios externos desde USB por firma de código obligatoria (AMFI). Existen dos opciones:
+1. **Vía Red Local / Hotspot (solo en red privada de confianza)**:
    ```sh
    sh ai.sh server --lan --headless
    ```
-   Conecta el iPhone 17 al mismo Wi‑Fi (o activa el Punto de Acceso del iPhone y conecta el portátil a él). Luego abre Safari en el iPhone y entra a `http://<IP_DEL_PORTATIL>:8080`.
-
-2. **100% Offline dentro del propio iPhone 17 (extrayendo el `.gguf`)**:
-   El binario contiene internamente el modelo estándar `Llama-3.2-3B-Instruct-Q4_K_M.gguf` (`1.88 GiB`). Si quieres ejecutarlo nativamente en el iPhone usando aceleración Apple Metal (con apps gratuitas del App Store basadas en `llama.cpp` como *PocketPal AI* o *LLM Farm*):
+   Conecta el teléfono a la misma red privada y abre `http://<IP_DEL_EQUIPO>:8080`. *(Atención: `--lan` expone la API sin clave; ver Sección 7).*
+2. **100% Offline dentro del iPhone (extrayendo el `.gguf`)**:
    ```sh
-   unzip -j /media/ruben/Ventoy/AI_Portable/models/Llama-3.2-3B-Instruct-Q4_K_M.llamafile.exe \
-     Llama-3.2-3B-Instruct-Q4_K_M.gguf -d /media/ruben/Ventoy/AI_Portable/models/
+   unzip -j models/Llama-3.2-3B-Instruct-Q4_K_M.llamafile.exe \
+     Llama-3.2-3B-Instruct-Q4_K_M.gguf -d models/
    ```
-   Conecta el USB-C al iPhone 17, abre la app **Archivos** e importa el `.gguf` desde `AI_Portable/models/`. *(Nota: esto ocupa `1.88 GiB` extra en el USB y no interfiere con `ai.sh` ni `ai.ps1`, que filtran solo `*.llamafile*`)*.
+   Importa el `.gguf` (`1.88 GiB`) en una app compatible con `llama.cpp` (*PocketPal AI*, *LLM Farm*, etc.). No interfiere con los lanzadores, que solo filtran `*.llamafile*`.
 
 ---
 
-## 3. Dominio de los 4 Modos de Operación
+## 3. Modos de Operación
 
 ### 1) Modo `server` (por defecto)
-Levanta un servidor HTTP con interfaz Web UI de chat y API compatible con OpenAI.
+Levanta un servidor HTTP con Web UI de chat y API compatible con OpenAI:
 ```sh
 sh ai.sh server
-sh ai.sh server --headless --port 9000
-sh ai.sh server --lan --headless
+sh ai.sh server --profile java_dam --port 9000 --headless
 ```
-* **Colisión de puertos**: Si el puerto `8080` está ocupado, `ai.sh` prueba automáticamente `8081..8099` e imprime la URL final.
-* **Cierre limpio**: Pulsa `Ctrl+C`. `ai.sh` intercepta la señal, envía `SIGTERM` al servidor y limpia el sandbox temporal.
+* **Colisión de puertos**: Si el puerto inicial `P` está ocupado, los tres lanzadores (`ai.sh`, `ai.ps1`, `ai.bat`) prueban automáticamente hasta `P + 19` (no limitado a `8099`).
+* **Cierre limpio**: Pulsa `Ctrl+C`. El lanzador detiene el servidor y borra el sandbox temporal y el JSON de prompt generado.
 
 ### 2) Modo `chat`
-Abre una sesión conversacional interactiva directamente en la terminal.
+Sesión conversacional interactiva en terminal:
 ```sh
-sh ai.sh chat
+sh ai.sh chat --profile java_dam
 ```
-Comandos internos útiles dentro de la sesión `chat`:
-* `/clear`: Borra el historial manteniendo el *system prompt* inicial.
-* `/forget`: Elimina el mensaje más antiguo fuera del *system prompt* para liberar contexto.
-* `Ctrl+C` o `Ctrl+D`: Termina la sesión y ejecuta la limpieza *zero-trace*.
+Comandos internos útiles: `/clear` (borra historial manteniendo el prompt), `/forget` (elimina el mensaje más antiguo), `Ctrl+C` / `Ctrl+D` (cierre y limpieza).
 
 ### 3) Modo `cli`
-Ejecuta una única inferencia por línea de comandos e imprime el resultado a `stdout`. Ideal para automatización y tuberías (*pipelines*).
+Inferencia única por línea de comandos para automatización y tuberías (*pipelines*). Por defecto no inyecta prompt de sistema salvo que pases explícitamente `--profile` o `--prompt`:
 ```sh
-# Consulta determinista (--temp 0) limitando salida a 150 tokens
 sh ai.sh cli -p "Write a POSIX sh function to check if port 8080 is listening" -n 150 --temp 0 --no-display-prompt
-
-# Analizar un log o diff del sistema mediante entrada estándar (-f /dev/stdin)
-dmesg -T | tail -n 40 | {
-  printf 'Analyze these Linux kernel messages and highlight hardware or I/O errors:\n'
-  cat
-} | sh ai.sh cli -f /dev/stdin -n 250 --temp 0 --no-display-prompt 2>/dev/null
 ```
 
-### 4) Modo `verify`
-Ejecuta la suite de autodiagnóstico [`scripts/verify.sh`](scripts/verify.sh).
+### 4) Modo `verify` (POSIX)
+Ejecuta [`scripts/verify.sh`](scripts/verify.sh):
 ```sh
 sh ai.sh verify
 ```
-Valida 6 puntos: presencia de `.ventoyignore`, integridad `SHA256SUMS`, arranque APE, inferencia CLI con métricas (`load time`, `eval tok/s`), limpieza del sandbox `/tmp/ai_portable.*` y test real HTTP contra `/health` y `/v1/chat/completions`.
+Comprueba: `.ventoyignore`, ausencia de `.json` duplicados en `config/system_prompts/`, `checksums/SHA256SUMS` (scripts), `checksums/MODELS.SHA256` (si el modelo listado está presente), ejecución APE (`--version`), inferencia CLI verificando respuesta `OK`, ausencia de fugas en `/tmp/ai_portable.*` y `~/.llamafile`, y prueba HTTP contra `/health` y `/v1/chat/completions`.
 
 ---
 
-## 4. Referencia Completa de Flags y Tuning de Hardware
+## 4. Referencia de Flags y Tuning de Hardware
 
-### Equivalencia de opciones (`ai.sh` vs `ai.ps1`)
+### Equivalencia de opciones (`ai.sh` / `ai.bat` / `ai.ps1`)
 
-| Flag `ai.sh` (POSIX) | Parámetro `ai.ps1` (Windows) | Descripción |
-| :--- | :--- | :--- |
-| `server \| chat \| cli \| verify` | `-Mode server \| chat \| cli` | Modo de ejecución (`verify` exclusivo POSIX). |
-| `--model SUBSTR` | `-ModelFilter SUBSTR` | Selecciona el modelo en `models/` por subcadena. |
-| `--port N` | `-Port N` | Puerto HTTP en modo `server` (default `8080`). |
-| `--lan` | `-Lan` | Escucha en `0.0.0.0` (red local) en lugar de `127.0.0.1`. |
-| `--headless` | `-Headless` | No abre el navegador automáticamente (`--nobrowser`). |
-| `--ctx N` | `-Ctx N` | Ventana de contexto en tokens (`auto` o entero). |
-| `--threads N` | `-Threads N` | Número de hilos CPU (`auto` = núcleos físicos). |
-| `--gpu MODO` | `-Gpu MODO` | `auto`, `disable`, `nvidia`, `amd`, `apple` (`apple` solo macOS). |
-| `--ram` | *(No aplica)* | Copia el modelo a `/dev/shm` (`tmpfs`) antes de ejecutar. |
-| `--prompt FILE` | *(Vía `defaults.env`)* | Archivo de system prompt personalizado. |
-| `--no-sandbox` | `-NoSandbox` | Usa caché persistente del host (`~/.llamafile`). |
-| `-- <args>` | `-ExtraArgs @(...)` | Pasa flags nativas directamente a `llamafile`. |
+| `ai.sh` (POSIX) | `ai.bat` (Windows CMD) | `ai.ps1` (PowerShell) | Descripción |
+| :--- | :--- | :--- | :--- |
+| `server \| chat \| cli \| verify` | `server \| chat \| cli` | `-Mode server \| chat \| cli` | Modo de ejecución (`verify` exclusivo POSIX). |
+| `--model SUBSTR` | `--model SUBSTR` | `-ModelFilter SUBSTR` | Selecciona el modelo en `models/` por subcadena. |
+| `--port N` | `--port N` | `-Port N` | Puerto HTTP inicial en `server` (auto-fallback `+19`). |
+| `--lan` | `--lan` | `-Lan` | Escucha en `0.0.0.0` (**sin autenticación**; emite aviso). |
+| `--headless` | `--headless` | `-Headless` | No abre navegador automáticamente (`--nobrowser`). |
+| `--ctx N` | `--ctx N` | `-Ctx N` | Ventana de contexto (`auto` o entero). |
+| `--threads N` | `--threads N` | `-Threads N` | Hilos CPU (`auto` = núcleos físicos reales). |
+| `--gpu MODO` | `--gpu MODO` | `-Gpu MODO` | `auto`, `disable`, `nvidia`, `amd` (`apple` solo macOS). |
+| `--ram` | *(No aplica)* | *(No aplica)* | Copia el binario a `/dev/shm` (`tmpfs`, Linux). |
+| `--profile NOMBRE` | `--profile NOMBRE` | `-Profile NOMBRE` | Perfil `config/system_prompts/<NOMBRE>.txt` o `none`. |
+| `--prompt RUTA` | `--prompt RUTA` | `-Prompt RUTA` | Archivo `.txt` o `.json` personalizado (o `none`). |
+| `--no-sandbox` | `--no-sandbox` | `-NoSandbox` | Usa caché persistente del host en lugar de sandbox efímero. |
+| `-- <args>` | `-- <args>` | `-ExtraArgs @(...)` | Pasa flags nativas directamente a `llamafile`. |
 
 ### Reglas automáticas de Hardware (`auto`)
 
 * **Hilos (`AI_THREADS="auto"`)**:
-  Usa los núcleos físicos reales (ej. `4` en un Intel i5 de 4 cores / 8 threads). Evita saturar las cachés L1/L2 con hilos lógicos SMT que ralentizan las operaciones vectoriales AVX2.
-* **RAM y Ventana de Contexto (`AI_CTX_SIZE="auto"`)**:
-  Con `-c 8192`, `Llama-3.2-3B-Instruct-Q4_K_M` reserva aproximadamente **3.24 GiB** en RAM (`1.92 GiB` pesos + `896 MiB` KV cache + `424 MiB` compute buffer).
-  El selector automático aplica:
-  * RAM libre `< 3500 MiB` → `-c 2048` (emite aviso).
-  * RAM libre `3500–5499 MiB` → `-c 4096`.
-  * RAM libre `>= 5500 MiB` → `-c 8192`.
+  Detecta núcleos físicos reales en Linux (`lscpu -p=CORE,SOCKET`), macOS (`sysctl -n hw.physicalcpu`) y Windows (`Win32_Processor.NumberOfCores` tanto en `ai.ps1` como en `ai.bat`, con fallback a `hilos_lógicos / 2`).
+* **RAM disponible y contexto (`AI_CTX_SIZE="auto"`)**:
+  Con `-c 8192`, `Llama-3.2-3B-Instruct-Q4_K_M` reserva aproximadamente **3,238 MiB = 3.16 GiB** en RAM según log de `llama.cpp` (`1,918 MiB` pesos + `896 MiB` KV cache + `424 MiB` compute buffer).
+  Los tres lanzadores aplican la misma escala según RAM disponible:
+  * RAM disponible `< 3500 MiB` → `-c 2048` (emite aviso).
+  * RAM disponible `3500–5499 MiB` → `-c 4096`.
+  * RAM disponible `>= 5500 MiB` → `-c 8192`.
 * **GPU Smart-Probing (`AI_GPU_MODE="auto"`)**:
-  Solo activa GPU offloading (`-ngl 999`) si detecta hardware y drivers reales en el host. Si no detecta GPU dedicada, pasa `--gpu disable -ngl 0 --nocompile`, evitando extraer `129 MiB` de librerías `.so`/`.dll` desde el USB.
+  Solo activa GPU offloading (`-ngl 999`) si detecta hardware y drivers funcionales en el host. Si no, pasa `--gpu disable -ngl 0 --nocompile` para evitar extraer librerías `.so`/`.dll`.
 
-### Modo `--ram` (Staging en `/dev/shm`)
-Cuándo usarlo: cuando vayas a trabajar una sesión larga, reiniciar el servidor varias veces o necesites **desconectar el USB** tras arrancar.
-* **Requisito**: `/dev/shm` debe tener libre al menos `tamaño_binario + 256 MiB` (aprox. **2.5 GiB libres** en `/dev/shm` para el modelo de 3B).
-* **Efecto medido**: La carga tras el staging ronda `~0.6–0.7 s` (vs `~24.6 s` en frío desde USB) y evita caídas `SIGBUS` si el pendrive se desconecta accidentalmente.
-* **Expulsión segura del USB**: Si lanzaste `sh ai.sh server --ram` desde otra ruta (no con tu terminal abierta dentro de `/media/.../AI_Portable`), una vez ves `AI_Portable [server] -> ...` y responde `http://127.0.0.1:8080`, el proceso ya no lee del USB y puedes desmontarlo con seguridad (`umount`).
-
-### Passthrough avanzado (`--`)
-Cualquier flag desconocida por `ai.sh` (o todo lo colocado tras `--`) se reenvía intacta a `llamafile`:
-```sh
-# Temperatura determinista + Flash Attention + bloqueo de memoria contra swap
-sh ai.sh cli -p "Generate a C99 ring buffer" -n 300 -- --temp 0 --flash-attn --mlock
-
-# Restringir salida estricta con gramática BNF (ideal para scripts bash)
-sh ai.sh cli -p "Is 10.0.0.1 a private IPv4?" --no-display-prompt -- --temp 0 --grammar 'root ::= "yes" | "no"'
-```
+### Modo `--ram` (Staging en `/dev/shm`, Linux)
+Copia el binario a RAM (`tmpfs`) antes de arrancar. Requiere `tamaño_binario + 256 MiB` libres en `/dev/shm` (aprox. `2.5 GiB` para el modelo de 3B). Acelera recargas posteriores respecto a lectura desde USB lento (el tiempo exacto depende de la velocidad del pendrive y de la caché de página del SO; no se incluye todavía un script de benchmark automatizado) y evita caídas `SIGBUS` si se desmonta el USB tras el arranque.
 
 ---
 
 ## 5. Personalización: Configuración, Prompts y Multi-Modelo
 
 ### Archivo [`config/defaults.env`](config/defaults.env)
-Permite cambiar el comportamiento por defecto sin pasar flags cada vez:
+Leído de forma consistente por `ai.sh`, `ai.ps1` y `ai.bat`:
 ```sh
-AI_HOST="127.0.0.1"          # Cambia a "0.0.0.0" si siempre expones en LAN
+AI_HOST="127.0.0.1"          # Cambia a "0.0.0.0" solo en redes privadas de confianza
 AI_PORT="8080"               # Puerto inicial preferido
-AI_DEFAULT_MODE="server"     # Cambia a "chat" si prefieres arrancar en terminal
+AI_DEFAULT_MODE="server"     # "server" | "chat" | "cli"
 AI_GPU_MODE="auto"           # "auto" | "disable" | "nvidia" | "amd" | "apple"
 AI_CTX_SIZE="auto"           # "auto" o fijo (2048, 4096, 8192, 16384)
-AI_THREADS="auto"            # "auto" o número fijo
-AI_ZERO_TRACE="1"            # "1" = sandbox temporal; "0" = caché en host
-AI_OPEN_BROWSER="1"          # "0" = equivale a --headless por defecto
-AI_SYSTEM_PROMPT="config/system_prompts/systems_engineer.txt"
+AI_THREADS="auto"            # "auto" (núcleos físicos) o número fijo
+AI_ZERO_TRACE="1"            # "1" = sandbox efímero + --log-disable; "0" = caché en host
+AI_OPEN_BROWSER="auto"       # "auto" (--nobrowser en Windows/TTY), "0" (nunca), "1" (abrir)
+AI_PROFILE="none"            # "none" | "java_dam" | "systems_engineer"
+AI_SYSTEM_PROMPT=""          # Ruta a .txt/.json; sobrescribe AI_PROFILE si no está vacía
 ```
 
-### Regla crítica de System Prompts (`.json` vs `.txt`)
-`llamafile` trata distinto el prompt de sistema según el modo:
-* **Modo `server`** (`--system-prompt-file`): **Exige JSON válido** con clave `"prompt"`. Por eso `ai.sh` busca por defecto `config/system_prompts/systems_engineer.json`:
-  ```json
-  {
-    "prompt": "You are a concise, precise Systems Engineering assistant."
-  }
-  ```
-* **Modo `chat` y `cli`** (`-f`): Lee **texto plano** (`.txt`).
-* Si pasas un archivo personalizado con `--prompt ruta/archivo`, asegúrate de usar `.json` en modo `server` y `.txt` en `chat`/`cli`.
+### Precedencia de System Prompts (fuente única `.txt`)
+1. Flag `--prompt` / `-Prompt` (si es `none`, desactiva el prompt).
+2. Flag `--profile` / `-Profile` (`config/system_prompts/<NOMBRE>.txt`, o `none`).
+3. `AI_SYSTEM_PROMPT` en `config/defaults.env`.
+4. `AI_PROFILE` en `config/defaults.env`.
+5. Si ninguno aplica, `llamafile` arranca **sin system prompt forzado**.
 
-### Cómo añadir más modelos al USB
-1. Descarga cualquier `.llamafile` (ej. `Qwen2.5-Coder-3B.llamafile` o `Phi-3.5-mini.llamafile`).
-2. Guárdalo en `models/` **terminado en `.llamafile.exe`** (por ejemplo `models/Qwen2.5-Coder-3B.llamafile.exe`).
-3. Comportamiento al arrancar:
-   * Si hay **1 modelo**, se selecciona automáticamente.
-   * Si hay **varios modelos** en terminal interactiva, `ai.sh` muestra un menú numerado `[1], [2]...`.
-   * Para elegir sin menú: `sh ai.sh server --model Qwen`.
-4. Actualiza el manifiesto de integridad (`SHA256SUMS`, ver Sección 7).
+En modo `server`, si el archivo resuelto es `.txt`, los tres lanzadores generan automáticamente un JSON válido `{"prompt": "..."}` en un archivo temporal y lo borran al salir. No mantengas archivos `.json` duplicados en `config/system_prompts/`.
+
+### Cómo añadir más modelos
+1. Guarda cualquier `.llamafile` en `models/` terminado en `.llamafile.exe`.
+2. Si hay varios modelos en terminal interactiva, `ai.sh` y `ai.ps1` muestran un menú (respetando `--model`), o puedes filtrar directamente con `--model <subcadena>`.
+3. Añade su hash a `checksums/MODELS.SHA256` si deseas validar su integridad con `sha256sum -c checksums/MODELS.SHA256`.
 
 ---
 
-## 6. Integración de la API Local Compatible con OpenAI
+## 6. API Local Compatible con OpenAI
 
-Cuando `ai.sh server` está activo, expone una API compatible con el estándar OpenAI en `http://127.0.0.1:8080/v1`:
+En modo `server` se expone `http://127.0.0.1:8080/v1/chat/completions`.
 
-### Cliente ligero incluido ([`scripts/api_client.sh`](scripts/api_client.sh))
-No requiere Python ni Node.js (solo `curl` y `awk` POSIX):
+### Cliente CLI incluido ([`scripts/api_client.sh`](scripts/api_client.sh))
+Solo requiere `curl` y `awk` POSIX. Escapa correctamente comillas, barras invertidas y caracteres de control (`0x01..0x1f`, incluidos `\b`, `\f`, `\t`, `\r`, `\n`), y muestra el cuerpo de error si el servidor devuelve HTTP 4xx/5xx:
 ```sh
 # Consulta directa
-sh scripts/api_client.sh "Difference between SIGTERM and SIGKILL in 3 bullets"
+sh scripts/api_client.sh "Diferencia entre ArrayList y LinkedList en Java"
 
 # Entrada desde stdin (pipe)
 git diff | sh scripts/api_client.sh
 
-# Apuntar a otro puerto o IP
-AI_API_URL="http://127.0.0.1:8081/v1/chat/completions" sh scripts/api_client.sh "Hola"
+# Variables opcionales
+AI_API_URL="http://127.0.0.1:8081/v1/chat/completions" \
+AI_TEMPERATURE="0.0" \
+AI_MAX_TOKENS="256" \
+sh scripts/api_client.sh "Hola"
 ```
-
-### Petición `curl` directa
-```sh
-curl -s http://127.0.0.1:8080/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "local",
-    "temperature": 0.2,
-    "messages": [
-      {"role": "system", "content": "Answer concisely."},
-      {"role": "user", "content": "Explain mmap MAP_PRIVATE vs MAP_SHARED."}
-    ]
-  }'
-```
-
-### Conexión desde editores / clientes externos
-En herramientas como **Continue (VS Code)**, **Open WebUI** o scripts en Python (`openai` SDK):
-* **Base URL**: `http://127.0.0.1:8080/v1`
-* **API Key**: cualquier cadena no vacía (ej. `sk-local`)
-* **Model name**: `local` (el servidor usa el modelo cargado en memoria)
 
 ---
 
-## 7. Seguridad, Privacidad (Zero-Trace) y Mantenimiento de Integridad
+## 7. Seguridad, Alcance del Sandbox Efímero e Integridad
 
-### Controles de seguridad activos por defecto
-* **Exposición mínima**: Bind exclusivo a `127.0.0.1`. Nadie en la red puede consultar tu modelo salvo que pases explícitamente `--lan`.
-* **Sandboxing de kernel**: Se mantiene activo `pledge()` de OpenBSD/Cosmopolitan en Linux (nunca se pasa `--unsecure`).
-* **Sin persistencia de conversaciones ni DSOs**: Con `AI_ZERO_TRACE=1`, al cerrar `ai.sh` / `ai.ps1`, el host queda libre de ficheros temporales y librerías `.so`/`.dll`.
+### Controles activos y límites reales
 
-### Cuándo usar `--no-sandbox`
-Si trabajas siempre en **tu propio equipo personal con GPU NVIDIA o AMD**, usar `--no-sandbox` permite que `llamafile` compile/guarde una sola vez sus librerías optimizadas en `~/.llamafile` para reutilizarlas en futuras sesiones.
+| Mecanismo | Qué hace / qué verifica | Qué NO cubre |
+| :--- | :--- | :--- |
+| **Bind local (`127.0.0.1`)** | Evita exposición en red por defecto. | Si usas `--lan`, `llamafile 0.9.2` **no tiene `--api-key`**: cualquier dispositivo en la red local puede usar la API sin autenticación. |
+| **Sandbox efímero (`AI_ZERO_TRACE="1"`)** | Redirige `HOME`/`XDG_CACHE_HOME` (y `USERPROFILE`/`LOCALAPPDATA` en Windows) a un temporal borrado al salir y añade `--log-disable`. `verify.sh` comprueba que no queden `/tmp/ai_portable.*` ni se cree `~/.llamafile`. | Historial, caché y `localStorage` del navegador (`llamacpp_server_local_storage` de la Web UI), historial del shell, logs del sistema operativo, ni Windows Prefetch / Event Log / antivirus (Defender). |
+| **Sandboxing `pledge()`** | Activo por defecto en **Linux** (no se pasa `--unsecure`). | **No existe en Windows ni en macOS** (en esos SO `llamafile` corre sin `pledge()`). |
+| **Manifiestos `SHA256SUMS` y `MODELS.SHA256`** | Detectan corrupción accidental de archivos (ej. desmontajes sucios en `exFAT`). El hash del modelo está contrastado con Hugging Face (`models/README.md`). | Un archivo `SHA256SUMS` dentro del mismo repositorio **no prueba autenticidad ni protege frente a manipulación** sin firma externa (GPG/minisign). |
 
-### Verificación y regeneración de `checksums/SHA256SUMS`
-* **Verificar integridad** (recomendado tras cortes de luz o extracciones sin desmontar):
+### Verificación y regeneración de checksums
+* **Validar scripts núcleo** (rápido, sin re-hashear el modelo de 2.17 GiB):
   ```sh
-  cd /media/ruben/Ventoy/AI_Portable
   sha256sum -c checksums/SHA256SUMS
   ```
-* **Regenerar tras editar `defaults.env`, prompts, documentación o añadir modelos**:
+* **Validar binario del modelo**:
   ```sh
-  cd /media/ruben/Ventoy/AI_Portable
-  sha256sum models/*.llamafile* ai.sh ai.ps1 ai.bat config/defaults.env config/system_prompts/* scripts/*.sh README.md MANUAL_DE_USO.md > checksums/SHA256SUMS
+  sha256sum -c checksums/MODELS.SHA256
+  ```
+* **Regenerar `checksums/SHA256SUMS` tras modificar lanzadores o scripts**:
+  ```sh
+  sha256sum ai.sh ai.ps1 ai.bat scripts/api_client.sh scripts/verify.sh > checksums/SHA256SUMS
   ```
 
 ---
 
 ## 8. Troubleshooting (Resolución de Problemas)
 
-| Síntoma | Causa raíz | Solución exacta |
+| Síntoma | Causa raíz | Solución |
 | :--- | :--- | :--- |
-| `Permission denied` o `Exec format error` o se abre **Wine** al lanzar el modelo | El USB está montado con `noexec` o `binfmt_misc` asocia cabeceras `MZ` a Wine. | No ejecutes el `.exe` directo en Linux. Lanza siempre vía `sh ai.sh`. |
-| Crash `nlohmann::json parse_error` al iniciar `server` | Se pasó un archivo de texto plano (`.txt`) a `--system-prompt-file` en modo `server`. | Usa formato JSON `{"prompt": "..."}` (ej. `systems_engineer.json`) para `server`, y `.txt` solo para `chat`/`cli`. |
-| `Insufficient /dev/shm space` al usar `--ram` | El sistema tiene menos de `~2.5 GiB` libres en `/dev/shm` (`tmpfs`). | Comprueba `df -h /dev/shm` o ejecuta sin `--ram` (`sh ai.sh server`). |
-| El equipo se congela o mata el proceso (`Killed` / OOM) | Host con 4 GiB RAM totales intentando asignar `-c 8192` (~3.24 GiB). | Fuerza contexto reducido: `sh ai.sh chat --ctx 2048`. |
-| `SHA-256 checksum mismatch` en `verify` | Editaste `defaults.env`/prompts sin actualizar el manifiesto, o el archivo sufrió corrupción en `exFAT`. | Si editaste tú un config, regenera `SHA256SUMS`. Si falla en `models/*.exe`, reemplaza el binario desde copia limpia. |
-| `Port 8080 is already in use` | Otro servicio local ocupa el puerto `8080`. | Normal: `ai.sh` salta automáticamente al siguiente libre (`8081..8099`) o usa `--port 9090`. |
-| Windows: `Acceso denegado` (código `5`) al ejecutar `ai.bat` | El equipo tiene una directiva de seguridad (GPO / AppLocker / WDAC) que bloquea la ejecución de `.exe` desde unidades extraíbles (`Removable`). | Ejecuta `AI_Portable` en un equipo sin bloqueo de ejecución en USB, o solicita autorización al administrador del sistema. |
+| `Permission denied`, `Exec format error` o se abre **Wine** en Linux | USB montado con `noexec` o `binfmt_misc` asocia cabeceras `MZ` a Wine. | Lanza siempre con `sh ai.sh`. |
+| Windows: `failed to open ... explorer.exe` al arrancar `server` | `llamafile 0.9.2` intenta abrir el navegador si `AI_OPEN_BROWSER="1"`. | Deja `AI_OPEN_BROWSER="auto"` (o `"0"`) y abre `http://127.0.0.1:8080` manualmente. |
+| Windows: `Acceso denegado` (código `5`) al ejecutar desde USB (`D:`), pero funciona en `C:` | Directiva del equipo que bloquea ejecución de `.exe` desde unidades extraíbles (`Removable`). | Copia `AI_Portable` a una ruta local autorizada en `C:` o ejecuta en un equipo sin bloqueo de medios extraíbles. |
+| Respuestas en inglés o con sesgo hacia C/Linux al preguntar sobre Java | Perfil `systems_engineer` activo en `defaults.env` o por flag. | Usa `AI_PROFILE="none"` o `AI_PROFILE="java_dam"` (o `--profile java_dam`). |
+| `Insufficient /dev/shm space` con `--ram` | Menos de `~2.5 GiB` libres en `/dev/shm`. | Comprueba `df -h /dev/shm` o arranca sin `--ram`. |
+| `Killed` / OOM en equipos con poca RAM | Contexto demasiado alto para la RAM libre (con `-c 8192` requiere ~`3.16 GiB`). | Deja `AI_CTX_SIZE="auto"` o fuerza `--ctx 2048`. |
+| `SHA-256 checksum mismatch` en `verify` | Modificaste un script sin regenerar `checksums/SHA256SUMS`, o hubo corrupción en `exFAT`. | Si editaste un script, regenera `checksums/SHA256SUMS`. Si falla `MODELS.SHA256`, vuelve a copiar el binario limpio. |
 
 ---
 
 ## 9. Cheat Sheet (Referencia Rápida)
 
 ```sh
-# 1. Arranque estándar (Web UI + API en http://127.0.0.1:8080)
-sh /media/ruben/Ventoy/AI_Portable/ai.sh
+# 1. Arranque estándar (Web UI + API en http://127.0.0.1:8080, sin prompt forzado)
+sh ai.sh
 
-# 2. Arranque máximo rendimiento en RAM (/dev/shm) sin abrir navegador
-sh /media/ruben/Ventoy/AI_Portable/ai.sh server --ram --headless
+# 2. Arranque con perfil Java/DAM en español
+sh ai.sh server --profile java_dam
 
-# 3. Exponer en red local para usar desde iPhone 17 u otro equipo
-sh /media/ruben/Ventoy/AI_Portable/ai.sh server --lan --headless
+# 3. Arranque en RAM (/dev/shm) en Linux sin abrir navegador
+sh ai.sh server --ram --headless
 
-# 4. Chatbot interactivo en terminal (ideal SystemRescue / SSH)
-sh /media/ruben/Ventoy/AI_Portable/ai.sh chat
+# 4. Exponer en red privada de confianza (aviso: sin autenticación)
+sh ai.sh server --lan --headless
 
-# 5. Pregunta única determinista por CLI
-sh /media/ruben/Ventoy/AI_Portable/ai.sh cli -p "Explain POSIX fork+exec" -n 150 --temp 0 --no-display-prompt
+# 5. Chatbot interactivo en terminal (perfil sistemas o Java)
+sh ai.sh chat --profile systems_engineer
 
-# 6. Consultar la API local desde otra terminal
-sh /media/ruben/Ventoy/AI_Portable/scripts/api_client.sh "Write a Makefile rule with -MMD -MP"
+# 6. Pregunta única determinista por CLI
+sh ai.sh cli -p "Explain POSIX fork+exec" -n 150 --temp 0 --no-display-prompt
 
-# 7. Modo bajo consumo RAM (equipos de 4 GiB)
-sh /media/ruben/Ventoy/AI_Portable/ai.sh chat --ctx 2048
+# 7. Consultar la API local desde otra terminal
+sh scripts/api_client.sh "Explica que es una interfaz funcional en Java"
 
-# 8. Seleccionar un modelo específico (cuando haya varios en models/)
-sh /media/ruben/Ventoy/AI_Portable/ai.sh server --model Llama-3.2
+# 8. Seleccionar un modelo específico cuando hay varios en models/
+sh ai.sh server --model Llama-3.2
 
-# 9. Verificar integridad SHA-256, inferencia, API y zero-trace
-sh /media/ruben/Ventoy/AI_Portable/ai.sh verify
+# 9. Ejecutar suite de verificación y tests automatizados
+sh ai.sh verify
+sh tests/test_posix.sh
 
-# 10. Regenerar SHA256SUMS tras cambios de configuración o modelos
-cd /media/ruben/Ventoy/AI_Portable && sha256sum models/*.llamafile* ai.sh ai.ps1 ai.bat config/defaults.env config/system_prompts/* scripts/*.sh README.md MANUAL_DE_USO.md > checksums/SHA256SUMS
+# 10. Regenerar checksums de scripts núcleo tras cambios
+sha256sum ai.sh ai.ps1 ai.bat scripts/api_client.sh scripts/verify.sh > checksums/SHA256SUMS
 ```

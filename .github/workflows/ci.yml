@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  posix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run ShellCheck on POSIX scripts
+        run: shellcheck -s sh ai.sh scripts/api_client.sh scripts/verify.sh tests/test_posix.sh
+
+      - name: Verify core script SHA-256 checksums
+        run: sha256sum -c checksums/SHA256SUMS
+
+      - name: Run POSIX launcher, API client, and verify suite tests
+        run: sh tests/test_posix.sh
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Windows launcher parity tests (ai.ps1 and ai.bat)
+        shell: powershell
+        run: .\tests\test_windows.ps1
