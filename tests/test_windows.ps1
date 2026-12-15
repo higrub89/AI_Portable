@@ -28,7 +28,9 @@ function Assert-NotContains([string]$Haystack, [string]$Needle, [string]$Label) 
     else { Pass $Label }
 }
 
-$TmpWork = Join-Path $env:TEMP ("ai_portable_wintest_" + $PID + "_" + (Get-Random))
+$LongTemp = (Get-ChildItem -LiteralPath (Split-Path -Parent $env:TEMP) -Filter (Split-Path -Leaf $env:TEMP) -Directory).FullName
+if (-not $LongTemp) { $LongTemp = $env:TEMP }
+$TmpWork = Join-Path $LongTemp ("ai_portable_wintest_" + $PID + "_" + (Get-Random))
 $WorkRepo = Join-Path $TmpWork "repo"
 $CaptureArgs = Join-Path $TmpWork "args.txt"
 $CapturePrompt = Join-Path $TmpWork "prompt.json"
@@ -37,10 +39,12 @@ $CaptureEnv = Join-Path $TmpWork "env.txt"
 try {
     New-Item -ItemType Directory -Path (Join-Path $WorkRepo "models") -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $WorkRepo "config\system_prompts") -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $WorkRepo "web") -Force | Out-Null
     Copy-Item (Join-Path $RepoDir "ai.ps1") $WorkRepo
     Copy-Item (Join-Path $RepoDir "ai.bat") $WorkRepo
     Copy-Item (Join-Path $RepoDir "config\defaults.env") (Join-Path $WorkRepo "config")
     Copy-Item (Join-Path $RepoDir "config\system_prompts\*.txt") (Join-Path $WorkRepo "config\system_prompts")
+    Copy-Item (Join-Path $RepoDir "web\*") (Join-Path $WorkRepo "web")
 
     # Compile a tiny native mock.llamafile.exe using built-in .NET C# compiler
     $Csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -115,6 +119,8 @@ class Program {
     Assert-Contains $batArgs "-t $ExpectedPhysCores -tb $ExpectedPhysCores" "ai.bat uses physical cores ($ExpectedPhysCores)"
     Assert-NotContains $psArgs "--system-prompt-file" "ai.ps1 AI_PROFILE=none omits --system-prompt-file"
     Assert-NotContains $batArgs "--system-prompt-file" "ai.bat AI_PROFILE=none omits --system-prompt-file"
+    Assert-Contains $psArgs "--path $WorkRepo\web" "ai.ps1 default server passes --path web"
+    Assert-Contains $batArgs "--path $WorkRepo\web" "ai.bat default server passes --path web"
 
     if ($psArgs -eq $batArgs) { Pass "ai.ps1 and ai.bat produce IDENTICAL default command lines" }
     else { Fail "Launcher parity mismatch:`n  ps1: $psArgs`n  bat: $batArgs" }
@@ -197,6 +203,13 @@ AI_SYSTEM_PROMPT=""
     $batCli = Get-Content -Raw $CaptureArgs
     Assert-Contains $batCli "--cli -p hello" "ai.bat cli forwards passthrough args"
     Assert-NotContains $batCli "-f " "ai.bat cli omits -f unless explicitly requested"
+
+    Write-Host "=== 5. Custom UI (--ui builtin override) ==="
+    & (Join-Path $WorkRepo "ai.ps1") -Mode server -Ui builtin -Gpu disable -Threads 2 -Ctx 2048 3>$null | Out-Null
+    Assert-NotContains (Get-Content -Raw $CaptureArgs) "--path" "ai.ps1 -Ui builtin omits --path"
+
+    cmd.exe /c "`"$WorkRepo\ai.bat`" server --ui builtin --gpu disable --threads 2 --ctx 2048 2>nul" | Out-Null
+    Assert-NotContains (Get-Content -Raw $CaptureArgs) "--path" "ai.bat --ui builtin omits --path"
 } finally {
     Remove-Item Env:MOCK_CAPTURE_ARGS, Env:MOCK_CAPTURE_PROMPT, Env:MOCK_CAPTURE_ENV, Env:AI_NO_PAUSE -ErrorAction SilentlyContinue
     if (Test-Path $TmpWork) {

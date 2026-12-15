@@ -17,6 +17,7 @@ param(
     [string]$Gpu = "",
     [string]$Profile = "",
     [string]$Prompt = "",
+    [string]$Ui = "",
     [switch]$NoSandbox,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$ExtraArgs
@@ -39,6 +40,7 @@ $Defaults = @{
     "AI_OPEN_BROWSER"  = "auto"
     "AI_PROFILE"       = "none"
     "AI_SYSTEM_PROMPT" = ""
+    "AI_WEB_PATH"      = "web"
 }
 if (Test-Path $ConfigFile) {
     Get-Content -Encoding UTF8 $ConfigFile | ForEach-Object {
@@ -280,6 +282,19 @@ try {
             }
             $ArgsList += @("--server", "--host", $BindHost, "--port", "$Port")
             if ($UseHeadless) { $ArgsList += "--nobrowser" }
+            $ExplicitUi = $PSBoundParameters.ContainsKey("Ui")
+            $WebUi = if ($ExplicitUi) { $Ui } else { $Defaults["AI_WEB_PATH"] }
+            if ($WebUi -and $WebUi -ne "builtin" -and $WebUi -ne "none") {
+                $ResolvedWebUi = Resolve-PromptPath $WebUi
+                if (Test-Path -Path $ResolvedWebUi -PathType Container) {
+                    $ArgsList += @("--path", $ResolvedWebUi)
+                } elseif ($ExplicitUi) {
+                    Write-Error "Web UI directory not found: $ResolvedWebUi"
+                    exit 1
+                } else {
+                    Write-Warning "Configured AI_WEB_PATH not found ($ResolvedWebUi); falling back to built-in UI"
+                }
+            }
             if ($PromptPath) {
                 if ($PromptPath.EndsWith(".json", [System.StringComparison]::OrdinalIgnoreCase)) {
                     $ServerPromptPath = $PromptPath

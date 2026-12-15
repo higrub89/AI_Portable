@@ -50,6 +50,6 @@ Prioridad = valoración de impacto. "Verificación" indica si el hallazgo está 
 | 1 | Reescribir "zero-trace" y "cryptographic" | Documentado lo que `verify.sh` verifica y lo que no cubre | Completado |
 | 1 | `LICENSE` y limpieza de rutas y metadatos | `LICENSE` MIT añadido, rutas personales eliminadas, email noreply en repo | Completado |
 | 2 | Perfil `java_dam` seleccionable con `AI_PROFILE` / `--profile` | `config/system_prompts/java_dam.txt` listo; `AI_PROFILE="none"` por defecto | Completado |
-| 2 | Página de chat propia con valores por defecto fijos (`--path`) | Pendiente de definir diseño/requisitos de UI | Pendiente |
-| 2 | Banco de ejercicios Java con comprobación automática | Pendiente de aportar los enunciados de ejercicios que fallaron | Pendiente |
+| 2 | Página de chat propia con valores por defecto fijos (`--path`) | `web/index.html` autocontenida (sin `localStorage`, SSE, Markdown seguro, `temp=0.2`/`max=1024`) + `AI_WEB_PATH`/`--ui` en los 3 lanzadores | Completado |
+| 2 | Banco de ejercicios Java con comprobación automática | `benchmarks/java_dam/` (3 PROG + 3 PSP con `javac21`/`java21`); `Llama-3.2-3B`: **1/6** (PROG 0/3, PSP 1/3) · `Qwen2.5-Coder-3B`: **3/6** (PROG 2/3, PSP 1/3; 0 `FAIL_TEST`, 0 `TIMEOUT`) | Completado |
 | 3 | RAG sobre la documentación del DAM | Solo si el banco demuestra que el cuello de botella es conocimiento y no razonamiento | Pendiente |

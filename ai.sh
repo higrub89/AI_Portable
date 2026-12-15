@@ -17,6 +17,7 @@ AI_ZERO_TRACE="1"
 AI_OPEN_BROWSER="auto"
 AI_PROFILE="none"
 AI_SYSTEM_PROMPT=""
+AI_WEB_PATH="web"
 
 if [ -f "$CONFIG_FILE" ]; then
     # shellcheck disable=SC1090
@@ -53,6 +54,7 @@ Options:
   --ram           Stage model binary into /dev/shm (tmpfs) before running
   --profile NAME  System prompt profile in config/system_prompts/<NAME>.txt (or "none")
   --prompt FILE   Custom system prompt file path (.txt or .json, or "none")
+  --ui DIR        Web UI directory for server mode ("web", "builtin", or path)
   --no-sandbox    Use host ~/.llamafile cache instead of ephemeral sandbox
   -h, --help      Show this help message
 EOF
@@ -83,6 +85,8 @@ CUSTOM_PROMPT=""
 EXPLICIT_PROMPT="0"
 CUSTOM_PROFILE=""
 EXPLICIT_PROFILE="0"
+WEB_UI="$AI_WEB_PATH"
+EXPLICIT_WEB_UI="0"
 HOST="$AI_HOST"
 PORT="$AI_PORT"
 GPU_MODE="$AI_GPU_MODE"
@@ -168,6 +172,10 @@ while [ "$i" -lt "$orig_argc" ]; do
         --prompt)
             [ "$i" -lt "$orig_argc" ] || die "Missing value for --prompt"
             CUSTOM_PROMPT=$1; EXPLICIT_PROMPT="1"; shift; i=$((i + 1))
+            ;;
+        --ui)
+            [ "$i" -lt "$orig_argc" ] || die "Missing value for --ui"
+            WEB_UI=$1; EXPLICIT_WEB_UI="1"; shift; i=$((i + 1))
             ;;
         --no-sandbox)
             ZERO_TRACE="0"
@@ -515,6 +523,16 @@ case "$MODE" in
         set -- --server --host "$HOST" --port "$PORT" "$@"
         if [ "$HEADLESS" = "1" ]; then
             set -- --nobrowser "$@"
+        fi
+        if [ -n "$WEB_UI" ] && [ "$WEB_UI" != "builtin" ] && [ "$WEB_UI" != "none" ]; then
+            RESOLVED_WEB_UI="$(resolve_rel_path "$WEB_UI")"
+            if [ -d "$RESOLVED_WEB_UI" ]; then
+                set -- --path "$RESOLVED_WEB_UI" "$@"
+            elif [ "$EXPLICIT_WEB_UI" = "1" ]; then
+                die "Web UI directory not found: $RESOLVED_WEB_UI"
+            else
+                warn "Configured AI_WEB_PATH not found ($RESOLVED_WEB_UI); falling back to built-in UI"
+            fi
         fi
         if [ -n "$PROMPT_PATH" ]; then
             case "$PROMPT_PATH" in

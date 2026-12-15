@@ -1,0 +1,50 @@
+[
+  {
+    "id": "prog_01_inventario",
+    "subject": "PROG",
+    "title": "Colecciones, Map y ordenación con Comparator",
+    "className": "Solucion",
+    "testClass": "Prog01Test",
+    "prompt": "Escribe únicamente el código Java (sin explicaciones ni bloques markdown si es posible, o dentro de un único bloque ```java) de una clase pública llamada `Solucion` (sin paquete `package`) con el método:\n`public static java.util.List<String> topProductos(java.util.Map<String, Integer> stock, int minimo)`\nRequisitos:\n- Si `stock` es null o vacío, devuelve una lista vacía.\n- Filtra los productos cuyo valor (no null) sea >= `minimo`.\n- Ordena de mayor a menor cantidad de stock y, en caso de empate, alfabéticamente por nombre (orden natural ascendente)."
+  },
+  {
+    "id": "prog_02_parser_csv",
+    "subject": "PROG",
+    "title": "Validación, excepciones y Streams sobre CSV",
+    "className": "Solucion",
+    "testClass": "Prog02Test",
+    "prompt": "Escribe únicamente el código Java de una clase pública llamada `Solucion` (sin `package`) con el método:\n`public static double mediaNotasValidas(java.util.List<String> lineas)`\nRequisitos:\n- Cada línea tiene formato `\"nombre;nota\"` (ej. `\"Ana;8.5\"`).\n- Ignora líneas null, vacías, sin exactamente 2 partes separadas por `;`, con nombre vacío, con nota no numérica (`Double.parseDouble`) o fuera del rango [0.0, 10.0] (incluyendo NaN/Infinity).\n- Devuelve la media aritmética de las notas válidas, o 0.0 si `lineas` es null o no hay notas válidas."
+  },
+  {
+    "id": "prog_03_ficheros_nio",
+    "subject": "PROG",
+    "title": "Lectura de ficheros UTF-8 con NIO.2",
+    "className": "Solucion",
+    "testClass": "Prog03Test",
+    "prompt": "Escribe únicamente el código Java de una clase pública llamada `Solucion` (sin `package`) con el método:\n`public static java.util.List<String> filtrarLineas(java.nio.file.Path ruta, String prefijo) throws java.io.IOException`\nRequisitos:\n- Lee el fichero UTF-8 indicado por `ruta` usando `java.nio.file.Files` con cierre seguro de recursos (try-with-resources si usa streams).\n- Devuelve una lista con las líneas que empiezan por `prefijo` en su orden original."
+  },
+  {
+    "id": "psp_01_contador_seguro",
+    "subject": "PSP",
+    "title": "Concurrencia y sincronización sin race conditions",
+    "className": "Solucion",
+    "testClass": "Psp01Test",
+    "prompt": "Escribe únicamente el código Java de una clase pública llamada `Solucion` (sin `package`) con el método:\n`public static int contarConcurrente(int numHilos, int incrementosPorHilo) throws InterruptedException`\nRequisitos:\n- Si `numHilos <= 0` o `incrementosPorHilo <= 0`, devuelve 0.\n- Lanza `numHilos` hilos (`Thread`) que incrementan un contador compartido `incrementosPorHilo` veces cada uno de forma thread-safe (p. ej. `AtomicInteger` o `synchronized`).\n- Espera a que todos los hilos terminen con `join()` y devuelve el valor final exacto."
+  },
+  {
+    "id": "psp_02_pool_callable",
+    "subject": "PSP",
+    "title": "ExecutorService, Callable y Future",
+    "className": "Solucion",
+    "testClass": "Psp02Test",
+    "prompt": "Escribe únicamente el código Java de una clase pública llamada `Solucion` (sin `package`) con el método:\n`public static int sumarEnParalelo(java.util.List<Integer> numeros, int numHilos) throws Exception`\nRequisitos:\n- Si `numeros` es null o está vacía, devuelve 0.\n- Crea un `ExecutorService` con `Math.max(1, numHilos)` hilos.\n- Envía una tarea `Callable<Integer>` por cada elemento no null que calcule su cuadrado (`n * n`), suma los resultados obtenidos vía `Future.get()`, y cierra el pool con `shutdown()` en bloque `finally`."
+  },
+  {
+    "id": "psp_03_eco_tcp",
+    "subject": "PSP",
+    "title": "Sockets TCP cliente/servidor en localhost",
+    "className": "Solucion",
+    "testClass": "Psp03Test",
+    "prompt": "Escribe únicamente el código Java de una clase pública llamada `Solucion` (sin `package`) con el método:\n`public static String enviarEcoLocal(String mensaje) throws Exception`\nRequisitos:\n- Abre un `java.net.ServerSocket(0)` en puerto efímero.\n- Lanza un hilo servidor que acepta 1 conexión, lee una línea UTF-8 con `BufferedReader`, responde `\"ECO:\" + linea` con salto de línea y `flush()`, y cierra el socket.\n- En el cliente, conecta a `\"127.0.0.1\"` al puerto `server.getLocalPort()`, envía `mensaje` terminado en salto de línea con `flush()`, lee la línea de respuesta, cierra todos los recursos y devuelve la respuesta."
+  }
+]

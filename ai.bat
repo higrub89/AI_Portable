@@ -17,6 +17,7 @@ set "AI_ZERO_TRACE=1"
 set "AI_OPEN_BROWSER=auto"
 set "AI_PROFILE=none"
 set "AI_SYSTEM_PROMPT="
+set "AI_WEB_PATH=web"
 
 REM --- Load config\defaults.env ---
 if exist "%CONFIG_FILE%" (
@@ -55,6 +56,8 @@ set "EXPLICIT_PROMPT=0"
 set "CUSTOM_PROMPT="
 set "EXPLICIT_PROFILE=0"
 set "CUSTOM_PROFILE="
+set "WEB_UI=%AI_WEB_PATH%"
+set "EXPLICIT_WEB_UI=0"
 
 REM --- Default headless: "auto" defaults to --nobrowser on Windows ---
 set "HEADLESS=1"
@@ -160,6 +163,17 @@ if /i "%~1"=="--prompt" (
     )
     set "CUSTOM_PROMPT=%~2"
     set "EXPLICIT_PROMPT=1"
+    shift
+    shift
+    goto :parse_args
+)
+if /i "%~1"=="--ui" (
+    if "%~2"=="" (
+        call :die "Missing value for --ui"
+        exit /b 1
+    )
+    set "WEB_UI=%~2"
+    set "EXPLICIT_WEB_UI=1"
     shift
     shift
     goto :parse_args
@@ -339,6 +353,20 @@ if /i "%MODE%"=="server" (
     )
     set "MODE_ARGS=--server --host %HOST% --port %PORT%"
     if "%HEADLESS%"=="1" set "MODE_ARGS=!MODE_ARGS! --nobrowser"
+    if defined WEB_UI (
+        if /i not "%WEB_UI%"=="builtin" if /i not "%WEB_UI%"=="none" (
+            set "RESOLVED_WEB_UI=%WEB_UI:/=\%"
+            if not "!RESOLVED_WEB_UI:~1,1!"==":" if not "!RESOLVED_WEB_UI:~0,2!"=="\\" set "RESOLVED_WEB_UI=%SCRIPT_DIR%\!RESOLVED_WEB_UI!"
+            if exist "!RESOLVED_WEB_UI!\*" (
+                set "MODE_ARGS=!MODE_ARGS! --path "!RESOLVED_WEB_UI!""
+            ) else if "%EXPLICIT_WEB_UI%"=="1" (
+                call :die "Web UI directory not found: !RESOLVED_WEB_UI!"
+                exit /b 1
+            ) else (
+                echo ai.bat: warning: Configured AI_WEB_PATH not found ^(!RESOLVED_WEB_UI!^); falling back to built-in UI>&2
+            )
+        )
+    )
     if defined PROMPT_PATH (
         set "SERVER_PROMPT=!PROMPT_PATH!"
         if /i not "!PROMPT_PATH:~-5!"==".json" (

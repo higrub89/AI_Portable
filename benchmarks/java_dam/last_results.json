@@ -1,0 +1,44 @@
+[
+  {
+    "Id": "prog_01_inventario",
+    "Subject": "PROG",
+    "Status": "PASS",
+    "Seconds": 25.71,
+    "Detail": "PASS Prog01Test"
+  },
+  {
+    "Id": "prog_02_parser_csv",
+    "Subject": "PROG",
+    "Status": "PASS",
+    "Seconds": 34.99,
+    "Detail": "PASS Prog02Test"
+  },
+  {
+    "Id": "prog_03_ficheros_nio",
+    "Subject": "PROG",
+    "Status": "FAIL_COMPILE",
+    "Seconds": 18.88,
+    "Detail": "Solucion.java:9: error: incompatible types: try-with-resources not applicable to variable type |         try (var lines = Files.readAllLines(ruta, java.nio.charset.StandardCharsets.UTF_8)) { |                  ^ |     (List<String> cannot be converted to AutoCloseable)"
+  },
+  {
+    "Id": "psp_01_contador_seguro",
+    "Subject": "PSP",
+    "Status": "PASS",
+    "Seconds": 41.14,
+    "Detail": "PASS Psp01Test"
+  },
+  {
+    "Id": "psp_02_pool_callable",
+    "Subject": "PSP",
+    "Status": "FAIL_COMPILE",
+    "Seconds": 34.02,
+    "Detail": "Solucion.java:14: error: cannot find symbol |         List<Future<Integer>> futures = new ArrayList<>(); |                                             ^ |   symbol:   class ArrayList"
+  },
+  {
+    "Id": "psp_03_eco_tcp",
+    "Subject": "PSP",
+    "Status": "FAIL_COMPILE",
+    "Seconds": 54.66,
+    "Detail": "Solucion.java:30: error: unreported exception Exception; must be caught or declared to be thrown |                 throw new Exception(\"Error en el servidor\", e); |                 ^ | 1 error"
+  }
+]

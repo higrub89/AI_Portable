@@ -53,12 +53,13 @@ trap cleanup_all EXIT INT TERM
 
 # Prepare isolated repo copy with mock llamafile
 WORK_REPO="$TMP_WORK/repo"
-mkdir -p "$WORK_REPO/models" "$WORK_REPO/config/system_prompts" "$WORK_REPO/scripts" "$WORK_REPO/checksums"
+mkdir -p "$WORK_REPO/models" "$WORK_REPO/config/system_prompts" "$WORK_REPO/scripts" "$WORK_REPO/checksums" "$WORK_REPO/web"
 cp "$REPO_DIR/.ventoyignore" "$WORK_REPO/"
 cp "$REPO_DIR/ai.sh" "$REPO_DIR/ai.ps1" "$REPO_DIR/ai.bat" "$WORK_REPO/"
 cp "$REPO_DIR/config/defaults.env" "$WORK_REPO/config/"
 cp "$REPO_DIR"/config/system_prompts/*.txt "$WORK_REPO/config/system_prompts/"
 cp "$REPO_DIR"/scripts/*.sh "$WORK_REPO/scripts/"
+cp "$REPO_DIR"/web/* "$WORK_REPO/web/"
 cp "$REPO_DIR/checksums/SHA256SUMS" "$WORK_REPO/checksums/" 2>/dev/null || true
 
 CAPTURE_FILE="$TMP_WORK/captured_args.txt"
@@ -314,6 +315,21 @@ EOF
     else
         fail "verify.sh failed against mock llamafile"
     fi
+fi
+
+printf '=== 10. Custom Web UI (--path & --ui builtin) ===\n'
+sh "$WORK_REPO/ai.sh" server --gpu disable --threads 2 --ctx 2048 >/dev/null 2>&1
+CAPTURED_UI="$(cat "$CAPTURE_FILE")"
+assert_contains "$CAPTURED_UI" "--path $WORK_REPO/web" "ai.sh default server passes --path web"
+
+sh "$WORK_REPO/ai.sh" server --ui builtin --gpu disable --threads 2 --ctx 2048 >/dev/null 2>&1
+CAPTURED_BUILTIN="$(cat "$CAPTURE_FILE")"
+assert_not_contains "$CAPTURED_BUILTIN" "--path" "ai.sh --ui builtin omits --path"
+
+if [ -f "$REPO_DIR/web/index.html" ] && ! grep -qiE 'https?://' "$REPO_DIR/web/index.html"; then
+    pass "web/index.html exists and has no external URLs (offline-safe)"
+else
+    fail "web/index.html missing or contains external URLs"
 fi
 
 printf '\nResults: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
